@@ -1,0 +1,36 @@
+name: macOS playback boundary check
+on:
+  push:
+    branches: [qa/playback-boundary]
+permissions:
+  contents: read
+jobs:
+  playback:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify source and build
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD^)" = 93a229d694868c8a104beea2db5042fa2f4d3c64
+          git diff --exit-code HEAD^ -- Sources Resources Package.swift Package.resolved
+          python3 script/privacy_scan.py
+          ./script/build_tinyasr.sh
+          swift test --filter SessionAudioPlayerTests 2>&1 | tee "$RUNNER_TEMP/playback.log"
+          grep -Eq 'testResumeAtExactFinalChunkBoundary.*passed' "$RUNNER_TEMP/playback.log"
+      - name: Repeat exact boundary resume
+        run: |
+          for trial in 1 2 3 4; do
+            swift test --skip-build --filter 'SessionAudioPlayerTests/testResumeAtExactFinalChunkBoundary' 2>&1 |
+              tee "$RUNNER_TEMP/boundary-$trial.log"
+            grep -Eq 'testResumeAtExactFinalChunkBoundary.*passed' "$RUNNER_TEMP/boundary-$trial.log"
+          done
