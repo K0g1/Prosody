@@ -7,6 +7,22 @@ import Foundation
 struct ProsodyValidation {
     static func main() async throws {
         let args = Array(CommandLine.arguments.dropFirst())
+        if args.first == "--prepare-model-cache" {
+            guard args.count == 3, let model = SpeechModel(rawValue: args[1]), args[2].hasPrefix("/") else {
+                throw BenchmarkError("Usage: ProsodyValidation --prepare-model-cache <model-id> <new-absolute-cache-path>")
+            }
+            let cache = URL(fileURLWithPath: args[2], isDirectory: true).standardizedFileURL
+            guard !FileManager.default.fileExists(atPath: cache.path) else {
+                throw BenchmarkError("Choose a new directory for the benchmark model cache.")
+            }
+            let inventory = STTModelManager(rootURL: cache)
+            try await inventory.install(model.descriptor) { _ in }
+            guard await inventory.isInstalled(model.descriptor) else {
+                throw BenchmarkError("The benchmark model did not install.")
+            }
+            print("\(model.descriptor.displayName): benchmark cache ready")
+            return
+        }
         if args.first == "--model-smoke" {
             guard (3...4).contains(args.count), let model = SpeechModel(rawValue: args[1]) else {
                 throw BenchmarkError("Usage: ProsodyValidation --model-smoke <model-id> <audio-file> [existing-cache-root]")

@@ -1,0 +1,124 @@
+name: TinyASR and Parakeet benchmark
+on:
+  push:
+    branches: [benchmark/tinyasr-macos]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify source and tests
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          python3 script/privacy_scan.py
+          ./script/test.sh 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          grep -Eq 'Executed [1-9][0-9]* tests?' "$RUNNER_TEMP/tests.log"
+          grep -Eq 'Test run with [1-9][0-9]* tests?.*passed' "$RUNNER_TEMP/tests.log"
+          grep -Fq 'ProsodyValidation: PASS' "$RUNNER_TEMP/tests.log"
+      - name: Compare cached file transcription
+        run: |
+          swift build --force-resolved-versions -c release --product ProsodyValidation
+          bin="$(swift build --force-resolved-versions -c release --show-bin-path)/ProsodyValidation"
+          qa="$RUNNER_TEMP/file-benchmark"
+          mkdir "$qa"
+          cat > "$qa/speech.txt" <<'TEXT'
+          The library moved its book cart to the front desk. A blue notebook was
+          waiting on the shelf beside it. I wrote down the date and took a seat near
+          the window. When the rain stopped, people came in to return their books.
+          We checked the pile one book at a time and put the loose pages into a folder.
+          The librarian found an old map inside a travel guide. She set it aside so
+          the next visitor could see it. Before closing, we counted the books and
+          checked the front desk again. The blue notebook was still there, with one
+          more date written at the bottom of the page.
+          TEXT
+          say -v Samantha -r 150 -f "$qa/speech.txt" -o "$qa/speech.aiff" ||
+            say -r 150 -f "$qa/speech.txt" -o "$qa/speech.aiff"
+          afconvert -f WAVE -d LEI16@16000 -c 1 "$qa/speech.aiff" "$qa/speech.wav"
+          python3 - "$qa" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          import wave
+
+          root = Path(sys.argv[1])
+          rate = 16_000
+          with wave.open(str(root / "speech.wav"), "rb") as source:
+              assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (rate, 1, 2)
+              count = source.getnframes()
+              assert 35 * rate <= count <= 59 * rate, f"Unexpected synthetic speech duration: {count / rate:.2f}s"
+              data = source.readframes(count)
+          leading_silence = rate // 2
+          trailing_silence = 60 * rate - count - leading_silence
+          with wave.open(str(root / "fixture.wav"), "wb") as target:
+              target.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+              target.writeframes(bytes(2 * leading_silence) + data + bytes(2 * trailing_silence))
+          PYTHON
+
+          # Install in separate disposable stores. No downloads or builds are timed.
+          for model in tinyasr parakeet-v3; do
+            "$bin" --prepare-model-cache "$model" "$qa/cache-$model"
+          done
+          for pair in 0 1 2 3 4; do
+            if (( pair % 2 == 0 )); then models=(tinyasr parakeet-v3); else models=(parakeet-v3 tinyasr); fi
+            for model in "${models[@]}"; do
+              /usr/bin/time -l -p "$bin" --model-smoke "$model" "$qa/fixture.wav" "$qa/cache-$model" \
+                >"$qa/$model-$pair.txt" 2>"$qa/$model-$pair.time"
+            done
+          done
+          python3 - "$qa" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+          from pathlib import Path
+          import re
+          import statistics
+          import subprocess
+          import sys
+
+          root = Path(sys.argv[1])
+          os = subprocess.check_output(["sw_vers", "-productVersion"], text=True).strip()
+          cpus = subprocess.check_output(["sysctl", "-n", "hw.logicalcpu"], text=True).strip()
+          print(f"macOS {os}, arm64, {cpus} logical CPUs. One 60-second synthetic English file; four measured runs per model.")
+          print()
+          print("| Model | Elapsed seconds (median, range) | Peak process RSS MiB (median, range) |")
+          print("| --- | ---: | ---: |")
+          rss_medians = {}
+          for model, label in (("tinyasr", "TinyASR"), ("parakeet-v3", "Parakeet TDT v3")):
+              seconds, rss = [], []
+              for pair in range(5):
+                  text = (root / f"{model}-{pair}.txt").read_text()
+                  assert "offline inference PASS" in text
+                  spoken = " ".join(re.findall(r"[a-z]+", text.lower()))
+                  assert sum(phrase in spoken for phrase in ("front desk", "blue notebook", "rain stopped")) >= 2, model
+                  timing = (root / f"{model}-{pair}.time").read_text()
+                  elapsed = re.search(r"(?m)^real[ \t]+([0-9.]+)[ \t]*$", timing)
+                  peak = re.search(r"(?m)^[ \t]*(\d+)[ \t]+maximum resident set size[ \t]*$", timing)
+                  assert elapsed and peak, (model, pair)
+                  if pair == 0:
+                      continue
+                  seconds.append(float(elapsed[1]))
+                  rss.append(int(peak[1]) / 2**20)
+              assert min(seconds) > 0 and min(rss) > 0
+              rss_medians[model] = statistics.median(rss)
+              print(f"| {label} | {statistics.median(seconds):.2f} ({min(seconds):.2f} to {max(seconds):.2f}) "
+                    f"| {rss_medians[model]:.1f} ({min(rss):.1f} to {max(rss):.1f}) |")
+          difference = (rss_medians["tinyasr"] / rss_medians["parakeet-v3"] - 1) * 100
+          print()
+          print(f"TinyASR median peak RSS change vs. Parakeet: {difference:+.1f}%.")
+          print()
+          print("Each measurement starts a new process against a warmed disk cache and includes model load and file transcription.")
+          print("Both models use the app's default compute settings. Core ML chooses its execution resources for Parakeet.")
+          print("RSS describes only the benchmark process on this runner. It does not include other processes or accelerator memory.")
+          PYTHON
