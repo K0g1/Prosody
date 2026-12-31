@@ -31,6 +31,13 @@ jobs:
           grep -Eq 'Executed [1-9][0-9]* tests?' "$RUNNER_TEMP/tests.log"
           grep -Eq 'Test run with [1-9][0-9]* tests?.*passed' "$RUNNER_TEMP/tests.log"
           grep -Fq 'ProsodyValidation: PASS' "$RUNNER_TEMP/tests.log"
+      - name: Repeat the playback transition test
+        run: |
+          for trial in 1 2 3; do
+            swift test --skip-build --filter 'SessionAudioPlayerTests/testPlayerMapsChunksPauseResumeAndSessionSwitches' 2>&1 |
+              tee "$RUNNER_TEMP/playback-$trial.log"
+            grep -Eq "testPlayerMapsChunksPauseResumeAndSessionSwitches.*passed" "$RUNNER_TEMP/playback-$trial.log"
+          done
       - name: Compare cached file transcription
         run: |
           swift build --force-resolved-versions -c release --product ProsodyValidation

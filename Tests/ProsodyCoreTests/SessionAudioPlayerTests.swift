@@ -15,39 +15,41 @@ final class SessionAudioPlayerTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let firstURLs = try makeWAVChunks(in: root.appendingPathComponent("first"), count: 3, duration: 0.2)
+        let firstURLs = try makeWAVChunks(in: root.appendingPathComponent("first"), count: 3, duration: 0.4)
         let player = SessionAudioPlayer(duration: 0, audioURLs: firstURLs)
 
         XCTAssertTrue(player.hasAudio)
         XCTAssertEqual(player.audioTimeline.chunks.count, 3)
-        XCTAssertEqual(player.duration, 0.6, accuracy: 0.03)
+        XCTAssertEqual(player.duration, 1.2, accuracy: 0.03)
 
-        player.seek(to: 0.35)
-        XCTAssertEqual(player.currentTime, 0.35, accuracy: 0.001)
+        player.seek(to: 0.7)
+        XCTAssertEqual(player.currentTime, 0.7, accuracy: 0.001)
         XCTAssertEqual(player.activeChunkIndex, 1)
         let opensAfterSeek = player.chunkOpenCount
-        player.seek(to: 0.38)
+        player.seek(to: 0.76)
         XCTAssertEqual(player.chunkOpenCount, opensAfterSeek)
-        player.seek(to: 0.65)
+        player.seek(to: 1.3)
         XCTAssertEqual(player.activeChunkIndex, 2)
         XCTAssertEqual(player.chunkOpenCount, opensAfterSeek + 1)
 
-        player.seek(to: 0.15)
+        player.seek(to: 0.3)
         player.toggle()
-        try await Task.sleep(for: .milliseconds(450))
         XCTAssertTrue(player.isPlaying)
-        XCTAssertGreaterThan(player.currentTime, 0.20)
+        let crossedBoundary = try await waitForTransport(player, past: 0.4)
+        XCTAssertTrue(crossedBoundary, "Playback did not cross the first chunk boundary.")
+        XCTAssertTrue(player.isPlaying)
 
         player.pause()
         let pausedTime = player.currentTime
-        try await Task.sleep(for: .milliseconds(120))
+        try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(player.currentTime, pausedTime, accuracy: 0.001)
         XCTAssertTrue(player.isDecoderLoadedForTesting)
         XCTAssertNotNil(player.loadedChunkIndex)
 
         player.toggle()
-        try await Task.sleep(for: .milliseconds(220))
-        XCTAssertGreaterThan(player.currentTime, pausedTime)
+        XCTAssertTrue(player.isPlaying)
+        let resumed = try await waitForTransport(player, past: pausedTime)
+        XCTAssertTrue(resumed, "The transport did not advance after resuming from \(pausedTime)s.")
 
         let secondURLs = try makeWAVChunks(in: root.appendingPathComponent("second"), count: 2, duration: 0.2)
         player.load(audioURLs: secondURLs, sessionDuration: 99)
@@ -298,6 +300,18 @@ final class SessionAudioPlayerTests: XCTestCase {
         XCTAssertNil(player.loadedChunkIndex)
         XCTAssertNil(player.activeChunkIndex)
         window.close()
+    }
+
+    @MainActor
+    private func waitForTransport(_ player: SessionAudioPlayer, past position: TimeInterval) async throws -> Bool {
+        // The transport publishes less often than the playback clock. A busy
+        // runner can miss a fixed sleep even when audio is moving.
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(2))
+        while player.currentTime <= position + 0.001, player.isPlaying, clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return player.currentTime > position + 0.001
     }
 
     private func makeWAVChunks(in directory: URL, count: Int, duration: TimeInterval) throws -> [URL] {
