@@ -53,22 +53,46 @@ jobs:
           the next visitor could see it. Before closing, we counted the books and
           checked the front desk again. The blue notebook was still there, with one
           more date written at the bottom of the page.
+          On the way out, we noticed that a chair blocked the side door. The
+          librarian moved it back to the reading table. She turned off the lamp,
+          put the folder next to the map, and left a note about the books we
+          still needed to count. By then the street was dry.
           TEXT
-          say -v Samantha -r 150 -f "$qa/speech.txt" -o "$qa/speech.aiff" ||
-            say -r 150 -f "$qa/speech.txt" -o "$qa/speech.aiff"
-          afconvert -f WAVE -d LEI16@16000 -c 1 "$qa/speech.aiff" "$qa/speech.wav"
           python3 - "$qa" <<'PYTHON'
           from pathlib import Path
+          import subprocess
           import sys
           import wave
 
           root = Path(sys.argv[1])
           rate = 16_000
-          with wave.open(str(root / "speech.wav"), "rb") as source:
-              assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (rate, 1, 2)
-              count = source.getnframes()
-              assert 35 * rate <= count <= 59 * rate, f"Unexpected synthetic speech duration: {count / rate:.2f}s"
-              data = source.readframes(count)
+          words_per_minute = 150
+          voice = ["-v", "Samantha"]
+          # System voices interpret pace differently. Keep most of the minute
+          # spoken so the result is not mostly a comparison of silence handling.
+          for _ in range(3):
+              for name in ("speech.aiff", "speech.wav"):
+                  (root / name).unlink(missing_ok=True)
+              args = ["-r", str(words_per_minute), "-f", str(root / "speech.txt"), "-o", str(root / "speech.aiff")]
+              if subprocess.run(["/usr/bin/say", *voice, *args]).returncode:
+                  if not voice:
+                      raise RuntimeError("Could not generate the speech fixture")
+                  voice = []
+                  (root / "speech.aiff").unlink(missing_ok=True)
+                  subprocess.run(["/usr/bin/say", *args], check=True)
+              subprocess.run(["/usr/bin/afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1",
+                              str(root / "speech.aiff"), str(root / "speech.wav")], check=True)
+              with wave.open(str(root / "speech.wav"), "rb") as source:
+                  assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (rate, 1, 2)
+                  count = source.getnframes()
+                  data = source.readframes(count)
+              seconds = count / rate
+              print(f"Synthetic speech: {seconds:.2f}s at requested pace {words_per_minute}.")
+              if 44 <= seconds <= 56:
+                  break
+              words_per_minute = max(100, min(280, round(words_per_minute * seconds / 50)))
+          else:
+              raise RuntimeError(f"Could not produce 44–56 seconds of speech: last result {seconds:.2f}s")
           leading_silence = rate // 2
           trailing_silence = 60 * rate - count - leading_silence
           with wave.open(str(root / "fixture.wav"), "wb") as target:
