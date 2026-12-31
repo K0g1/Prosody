@@ -852,14 +852,14 @@ public final class AppModel: ObservableObject {
                 throw ScreenCaptureCoordinatorError.screenPermissionDenied
             }
             var sttSessions: [AudioSource: any STTSession] = [:]
-            guard session.sttEngineID == .parakeet, let speechModel = SpeechModel(rawValue: session.sttModelID) else {
+            guard let speechModel = SpeechModel(rawValue: session.sttModelID), speechModel.engineID == session.sttEngineID else {
                 throw STTError.unsupportedModel(session.sttModelID)
             }
             // Validate before capture even when transcription is deferred.
             _ = try await modelManager.installedURL(for: speechModel)
             if session.liveTranscriptionEnabled != false {
                 recordingState = .preparing(.loadingModel(progress: 0))
-                let engine = ParakeetEngine(segmentationConfiguration: recordingSegmentationConfiguration, inventory: modelManager)
+                let engine = speechModel.makeEngine(configuration: recordingSegmentationConfiguration, inventory: modelManager, live: true)
                 productionEngine = engine
                 try await engine.prepare(model: speechModel.descriptor) { _ in }
                 try Task.checkCancellation()
@@ -1573,7 +1573,7 @@ public final class AppModel: ObservableObject {
                     } else {
                         session.sttModelID = selectedSpeechModel.rawValue
                     }
-                    session.sttEngineID = .parakeet
+                    session.sttEngineID = SpeechModel(rawValue: session.sttModelID)?.engineID ?? .parakeet
                     finalTranscript = try await transcribeAudio(
                         files: files, session: session, configuration: segmentationConfiguration
                     ).transcript

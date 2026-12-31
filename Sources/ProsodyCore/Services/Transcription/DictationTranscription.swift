@@ -457,9 +457,12 @@ public actor DictationRecognizer {
         do {
             let preparedLease = try await acquireModel(onPhase: onPhase)
             lease = preparedLease
-            let preparedSession = try await makeSession(
-                configuration: configuration, lease: preparedLease
-            )
+            let preparedSession: any DictationRecognitionSession
+            if let tiny = preparedLease.model as? TinyASRRecognizer {
+                preparedSession = tiny.session(source: .microphone, configuration: configuration, live: false, publishesUpdates: false)
+            } else {
+                preparedSession = try await makeSession(configuration: configuration, lease: preparedLease)
+            }
             session = preparedSession
 
             var reader = AudioFilePCMReader(urls: urls, source: .microphone)

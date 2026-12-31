@@ -1,0 +1,104 @@
+name: macOS verification
+on:
+  push:
+    branches: [feature/tinyasr-beta4]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: bash
+    env:
+      PROSODY_SIGNING_IDENTITY: '-'
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify sources and tools
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          swift --version
+          rustc -vV | grep -F 'host: aarch64-apple-darwin'
+          python3 script/privacy_scan.py
+      - name: Swift tests and service validation
+        run: |
+          ./script/test.sh 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          grep -Eq 'Executed [1-9][0-9]* tests?' "$RUNNER_TEMP/tests.log"
+          grep -Eq 'Test run with [1-9][0-9]* tests?.*passed' "$RUNNER_TEMP/tests.log"
+          grep -Eq 'Test setupDoesNotResetOptOutOrAppearInAutomation.*passed' "$RUNNER_TEMP/tests.log"
+          grep -Eq 'Test upgradeSkipsFirstRunAndKeepsSettings.*passed' "$RUNNER_TEMP/tests.log"
+          grep -Eq 'Test updateRelaunchWaitsForAudioAndModelDownloads.*passed' "$RUNNER_TEMP/tests.log"
+          grep -Fq 'ProsodyValidation: PASS' "$RUNNER_TEMP/tests.log"
+      - name: Stage the release app
+        run: |
+          PROSODY_BUILD_CONFIGURATION=release ./script/build_and_run.sh --stage
+          codesign --verify --strict --deep dist/Prosody.app
+          python3 script/privacy_scan.py --binary dist/Prosody.app/Contents/MacOS/Prosody dist/Prosody.app/Contents/Helpers/prosody
+      - name: Test TinyASR and the bundled CLI
+        env:
+          PROSODY_QA_TINYASR: '1'
+        run: |
+          export PROSODY_QA_PACKAGED_CLI="$PWD/dist/Prosody.app/Contents/Helpers/prosody"
+          export PROSODY_QA_AUDIO="$RUNNER_TEMP/sample.wav"
+          phrase='Please review the meeting notes before lunch. The meeting notes are ready to read.'
+          say -v Samantha -r 150 -o "$RUNNER_TEMP/speech.aiff" "$phrase" ||
+            say -r 150 -o "$RUNNER_TEMP/speech.aiff" "$phrase"
+          afconvert -f WAVE -d LEI16@16000 -c 1 "$RUNNER_TEMP/speech.aiff" "$RUNNER_TEMP/speech.wav"
+          python3 - "$RUNNER_TEMP/speech.wav" "$PROSODY_QA_AUDIO" <<'PYTHON'
+          import sys
+          import wave
+
+          with wave.open(sys.argv[1], 'rb') as speech:
+              assert speech.getframerate() == 16000 and speech.getnchannels() == 1 and speech.getsampwidth() == 2
+              frames = speech.readframes(speech.getnframes())
+          with wave.open(sys.argv[2], 'wb') as fixture:
+              fixture.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+              fixture.writeframes(bytes(16000) + frames + bytes(64000))
+          PYTHON
+          swift test --skip-build --filter nativeTinyASRAndPackagedCLI 2>&1 | tee "$RUNNER_TEMP/native-tests.log"
+          grep -Eq 'Test nativeTinyASRAndPackagedCLI.*passed' "$RUNNER_TEMP/native-tests.log"
+          for result in 'file transcription' 'concurrent live tracks' 'dictation stream' 'packaged CLI and import' 'shared pack deletion'; do
+            grep -Fq "TinyASR $result PASS" "$RUNNER_TEMP/native-tests.log"
+          done
+      - name: Launch the release app from a clean profile
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          suite=com.openai.clippy.preferences.v1
+          if defaults read "$suite" setup.presented >/dev/null 2>&1; then
+            echo "Expected a fresh Prosody profile." >&2
+            exit 1
+          fi
+          dist/Prosody.app/Contents/MacOS/Prosody >"$RUNNER_TEMP/first-run.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for _ in {1..60}; do
+            kill -0 "$pid"
+            if [[ "$(defaults read "$suite" setup.presented 2>/dev/null || true)" == 1 ]]; then break; fi
+            sleep 0.25
+          done
+          test "$(defaults read "$suite" setup.presented)" = 1
+          test "$(defaults read "$suite" preferences.checkForUpdates 2>/dev/null || echo 0)" = 0
+          test ! -d "$HOME/Library/Application Support/Clippy/Models"
+          kill -0 "$pid"
+      - name: Build and mount disk image
+        run: |
+          python3 script/privacy_scan.py
+          ./script/package_dmg.sh
+          (cd dist && shasum -a 256 -c *.dmg.sha256)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Prosody-macOS-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256

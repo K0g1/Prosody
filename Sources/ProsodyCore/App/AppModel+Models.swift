@@ -89,14 +89,16 @@ extension AppModel {
     }
 
     public func removeModel(_ descriptor: STTModelDescriptor) async {
-        guard canManageModelSelection, modelDownloadingID != descriptor.id,
+        guard canManageModelSelection, modelDownloadingID == nil,
               let speechModel = SpeechModel(descriptor: descriptor) else { return }
         isTransitioning = true
         defer { isTransitioning = false }
         do {
-            if selectedSpeechModel == speechModel {
+            if selectedSpeechModel.folderName == speechModel.folderName {
                 let inventory = await modelManager.inventory()
-                let replacement = SpeechModel.allCases.first { $0 != speechModel && inventory.installed.contains($0.rawValue) }
+                let replacement = SpeechModel.standard.first {
+                    $0.folderName != speechModel.folderName && inventory.installed.contains($0.rawValue)
+                }
                 let next = replacement ?? .unified
                 await dictation.selectRecognitionModel(next, inventory: modelManager)
                 preferences.sttModelID = next.rawValue
@@ -112,7 +114,7 @@ extension AppModel {
 
     func transcribeAudio(files: [AudioSource: [URL]], session: RecordingSession,
                          configuration: TranscriptSegmentationConfiguration) async throws -> AudioFileTranscription {
-        guard session.sttEngineID == .parakeet, let model = SpeechModel(rawValue: session.sttModelID) else {
+        guard let model = SpeechModel(rawValue: session.sttModelID), model.engineID == session.sttEngineID else {
             throw STTError.unsupportedModel(session.sttModelID)
         }
         return try await AudioFileTranscriber(segmentationConfiguration: configuration, inventory: modelManager)

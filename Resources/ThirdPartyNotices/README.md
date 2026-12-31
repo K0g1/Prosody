@@ -2,6 +2,8 @@
 
 ## Included in the application
 
+Prosody links [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) under the [Apache 2.0 license](TinyASR-LICENSE.txt). The [Telegram model packs and Silero voice detector](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) download separately when you choose a language.
+
 Prosody links [FluidAudio 0.15.5](https://github.com/FluidInference/FluidAudio/tree/19600a485baa4998812e4654b70d2bab8f2c9949) by Fluid Inference and contributors. The included [FluidAudio license](FluidAudio-LICENSE.txt), [fastcluster notice](fastcluster-LICENSE.md), and [VBx license and notice](VBx-LICENSE.md) come from that exact revision. FluidAudio uses Apache 2.0 and includes fastcluster code (Daniel Müllner and Google Inc., BSD 2-Clause) and a Swift adaptation of VBx (BUT Speech@FIT, Apache 2.0).
 
 The in-app updater embeds [Sparkle 2.10.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1). See the included [Sparkle license and attribution](Sparkle-LICENSE.txt) and the [upstream notices](https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE).

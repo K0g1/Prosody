@@ -42,14 +42,17 @@ RELEASE_LABEL="$(plist_value "$APP_PLIST" ClippyReleaseLabel)"
 [[ -x "$APP_BUNDLE/Contents/Helpers/prosody" ]] || die "Missing command-line helper."
 [[ -s "$APP_BUNDLE/Contents/Resources/Metadata.appintents/extract.actionsdata" ]] || die "Missing Shortcuts metadata."
 [[ -s "$APP_BUNDLE/Contents/Resources/SKILL.md" ]] || die "Missing CLI skill."
+catalog="$APP_BUNDLE/Contents/Resources/Prosody_ProsodyCore.bundle/TinyASR.json"
+cmp -s "$ROOT_DIR/Sources/ProsodyCore/Resources/TinyASR.json" "$catalog" ||
+  die "The staged TinyASR catalog is missing or differs from the source."
 [[ -x "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/Versions/Current/Autoupdate" ]] || die "Missing update framework."
-for key in SUFeedURL SUPublicEDKey SUVerifyUpdateBeforeExtraction SURequireSignedFeed; do
+for key in SUFeedURL SUPublicEDKey SUVerifyUpdateBeforeExtraction SURequireSignedFeed SUEnableAutomaticChecks SUAllowsAutomaticUpdates; do
   [[ "$(plist_value "$SOURCE_PLIST" "$key")" == "$(plist_value "$APP_PLIST" "$key")" ]] || die "Staged $key differs from the release configuration."
 done
 [[ -f "$NOTICES/README.md" ]] || die "The staged app is missing third-party notices."
 /usr/bin/diff -qr "$ROOT_DIR/Resources/ThirdPartyNotices" "$NOTICES" ||
   die "The staged notices do not match the current source."
-bundled_model="$(find "$APP_BUNDLE" \( -name '*.mlmodel' -o -name '*.mlmodelc' -o -name '*.mlpackage' -o -name '*.nemo' -o -name '*.safetensors' -o -name '*.onnx' \) -print -quit)"
+bundled_model="$(find "$APP_BUNDLE" \( -name '*.mlmodel' -o -name '*.mlmodelc' -o -name '*.mlpackage' -o -name '*.nemo' -o -name '*.safetensors' -o -name '*.onnx' -o -name '*.onnx.gz' -o -name '*.tzf' -o -name '*.tzf.gz' \) -print -quit)"
 [[ -z "$bundled_model" ]] || die "The beta must not bundle model assets: $bundled_model"
 
 /usr/bin/codesign --verify --deep --strict "$APP_BUNDLE"
@@ -92,15 +95,13 @@ preferences forward.
 Download this disk image only from:
 https://github.com/K0g1/Prosody/releases/tag/v$RELEASE_LABEL
 
-Verify the matching SHA-256 file before opening. This public beta is ad-hoc
-signed and not notarized. If macOS blocks the first launch, select Prosody in
-Finder, open the context menu, and choose Open. You can also allow it in System
-Settings > Privacy & Security. Later launches use the normal menu-bar entry.
+Verify the matching SHA-256 file before opening. This beta is ad-hoc signed
+and is not notarized. If macOS blocks the app, confirm where you downloaded it
+from, then use System Settings > Privacy & Security > Open Anyway for Prosody.
 
-Check Settings > Dictation for Microphone and Accessibility status.
-Grant Screen & System Audio Recording if you use system audio.
-
-Prosody downloads the speech model separately after installation.
+Use the setup guide to choose permissions and download a speech model. If you
+skip it, you can reopen it with Settings > General > Show Setup. Models are not
+included in this disk image.
 
 Third-party software and model notices are in
 Contents/Resources/ThirdPartyNotices.

@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 PATTERNS = {
-    "absolute home path": re.compile(r"/Users/[^/\s]+/"),
+    "absolute home path": re.compile(r"/(?:home|Users)/[^/\s\x00]+/"),
     "mounted volume path": re.compile(r"/Volumes/[^/\s]+/"),
     "temporary private path": re.compile(r"/private/var/"),
     "private repository link": re.compile(r"github\.com/K0g1/Clippy", re.IGNORECASE),
@@ -39,6 +39,14 @@ def tracked_files() -> list[Path]:
 
 def main() -> int:
     findings: list[str] = []
+    if len(sys.argv) > 1:
+        if len(sys.argv) < 3 or sys.argv[1] != "--binary":
+            sys.exit("Usage: privacy_scan.py [--binary FILE ...]")
+        for name in sys.argv[2:]:
+            data = Path(name).read_bytes().decode("latin1")
+            for label, pattern in PATTERNS.items():
+                if label != "email address" and pattern.search(data):
+                    findings.append(f"{Path(name).name}: {label}")
     for path in tracked_files():
         if path == Path(__file__).resolve().relative_to(Path.cwd().resolve()):
             continue

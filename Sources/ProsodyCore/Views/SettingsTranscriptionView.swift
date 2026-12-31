@@ -18,7 +18,7 @@ struct TranscriptionSettingsView: GroupedSettingsSearchPage {
         },
         .init("clippy.settings.transcription.model", "Speech model",
               help: "Recordings, imports, and dictation share this local model.",
-              keywords: ["Parakeet Unified", "English", "language", "engine", "streaming model"]) { pane, _ in
+              keywords: ["Parakeet Unified", "TinyASR", "English", "language", "engine", "streaming model"]) { pane, _ in
             let descriptor = pane.model.selectedSpeechModel.descriptor
             Text(descriptor.displayName).foregroundStyle(pane.palette.secondary)
         }

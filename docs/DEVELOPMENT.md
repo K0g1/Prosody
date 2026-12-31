@@ -6,6 +6,13 @@ The coordinated beta rename uses `ProsodyCore`, `ProsodyApp`, and `ProsodyValida
 
 ## Build and run
 
+Install stable Rust with Cargo (edition 2024) and Git alongside Xcode. Both
+`script/test.sh` and `script/build_and_run.sh` run `script/build_tinyasr.sh`.
+For direct SwiftPM commands, run that script first. The first build fetches a
+pinned TinyASR revision, checks its C header against the one in this tree and
+builds a static library in `.build/tinyasr`. No speech weights are part of the
+app. A new checkout needs network access to resolve the pinned sources.
+
 | Command | Purpose |
 | --- | --- |
 | `./script/build_and_run.sh` | Build, sign, and launch the debug app |
@@ -20,7 +27,7 @@ The coordinated beta rename uses `ProsodyCore`, `ProsodyApp`, and `ProsodyValida
 
 Launch and debugger modes stop a running process named Prosody first. Use `--stage` to build alongside an installed copy without interrupting it. Set `PROSODY_DIST_DIR` to put staged output somewhere other than `dist/`. The compatibility alias is `CLIPPY_DIST_DIR`.
 
-A normal launch opens only the menu-bar item. Settings and Transcripts open on request and use native window controls. The Settings window has a fixed layout; the library remembers its geometry. The separate recorder window is available for QA with `PROSODY_SHOW_CONTROLS=1` or the app's `--show-controls` argument. `CLIPPY_SHOW_CONTROLS` remains a compatibility alias.
+A new interactive install opens the setup guide once. Later launches show only the menu bar item. Settings and Transcripts open on request. The Settings window has a fixed layout; the library remembers its geometry. The separate recorder window is available for QA with `PROSODY_SHOW_CONTROLS=1` or the app's `--show-controls` argument. `CLIPPY_SHOW_CONTROLS` remains a compatibility alias.
 
 ## Signing and permissions
 
@@ -47,8 +54,19 @@ Keep source and documentation free of private sessions, credentials, raw logs, a
 
 Run an isolated real model download, inference, and deletion check with
 `swift run ProsodyValidation --model-smoke MODEL_ID FIXTURE.aiff`. Use a generated
-audio file and one of `parakeet-unified`, `parakeet-v3`, or `fluid-speech-pro`.
-The command uses a temporary cache.
+audio file. Try `tinyasr`, `parakeet-unified`, `parakeet-v3`, or `fluid-speech-pro`
+as the model ID. The command uses a temporary cache.
+
+The macOS workflow downloads TinyASR into a temporary cache and uses generated
+speech to exercise the file, live capture, and dictation decoders, plus imports
+and the bundled CLI. It checks that shared language packs are removed together.
+The timing comparison reuses the same input with one thread and the default
+thread count. It drops the first inference for each count and reports the rest
+without a speed cutoff. Those measurements describe the runner, not every Mac.
+
+The workflow also launches the staged app with a clean profile and mounts and
+verifies the disk image. Hardware capture, pasting into another app, and an
+in-place update from the signed feed still need a Mac check.
 
 The CLI and the app share the versioned transport in `Sources/ProsodyIPC`.
 Keep the help output and [CLI skill](skills/prosody-cli/SKILL.md) in sync when adding flags.

@@ -49,9 +49,15 @@ public actor STTModelManager {
     }
 
     func inventory() -> (installed: Set<String>, cached: Set<String>, storedBytes: Int64) {
-        let installed = SpeechModel.allCases.filter { isInstalled($0.descriptor) }
-        let cached = SpeechModel.allCases.filter { canRemove($0) }
-        return (Set(installed.map(\.rawValue)), Set(cached.map(\.rawValue)), storageUsed())
+        var ready = Set<String>()
+        var cached = Set<String>()
+        // Avoid reparsing receipts for every dialect in a shared pack.
+        for (_, choices) in Dictionary(grouping: SpeechModel.allCases, by: \.folderName) {
+            guard let first = choices.first, canRemove(first) else { continue }
+            cached.formUnion(choices.map(\.rawValue))
+            if isInstalled(first.descriptor) { ready.formUnion(choices.map(\.rawValue)) }
+        }
+        return (ready, cached, storageUsed())
     }
 
     private func canRemove(_ model: SpeechModel) -> Bool {
@@ -77,6 +83,8 @@ public actor STTModelManager {
                 .parakeetUnified, to: staging, additionalModelNames: [Self.unifiedEncoder],
                 progressHandler: { progress($0.fractionCompleted) }
             )
+        } else if let pack = model.tinyPack {
+            try await TinyCatalog.shared.install(pack, at: stagedModel, progress: progress)
         } else if let package = SpeechModelPackage.package(for: model) {
             try await package.download(to: stagedModel, progress: progress)
         } else {
@@ -98,7 +106,7 @@ public actor STTModelManager {
 
     public func remove(_ descriptor: STTModelDescriptor) throws {
         guard let model = SpeechModel(descriptor: descriptor) else { throw STTModelManagerError.invalidModel }
-        guard installing != model else { throw STTModelManagerError.operationInProgress }
+        guard installing?.folderName != model.folderName else { throw STTModelManagerError.operationInProgress }
         let url = modelURL(for: descriptor)
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
@@ -119,6 +127,7 @@ public actor STTModelManager {
     )
 
     private static func isComplete(_ model: SpeechModel, at directory: URL) -> Bool {
+        if let pack = model.tinyPack { return TinyCatalog.shared.isInstalled(pack, at: directory) }
         if model != .unified { return SpeechModelPackage.package(for: model)?.isComplete(at: directory) == true }
         let names = ModelNames.ParakeetUnified.self
         let files = [unifiedEncoder, names.decoderFile, names.jointDecisionFile].flatMap {

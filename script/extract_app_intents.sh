@@ -22,6 +22,7 @@ find Sources/ProsodyApp -name '*.swift' -print | LC_ALL=C sort > "$WORK_DIR/sour
 
 "$SWIFTC" -swift-version 6 -emit-module -whole-module-optimization -module-name ProsodyApp \
   -target "$TRIPLE" -sdk "$SDK" -I "$BIN_DIR/Modules" -F "$BIN_DIR" \
+  -I "$BIN_DIR/CTinyASR.build" \
   -I .build/checkouts/FluidAudio/Sources/FastClusterWrapper/include \
   -I .build/checkouts/FluidAudio/Sources/MachTaskSelfWrapper/include \
   -Xfrontend -const-gather-protocols-file -Xfrontend "$WORK_DIR/protocols.json" \

@@ -2,6 +2,7 @@ import Foundation
 
 public enum STTEngineID: String, Codable, CaseIterable, Sendable, Identifiable {
     case parakeet
+    case tinyASR = "tinyasr"
     case whisper
     case appleSpeech
 
@@ -10,6 +11,7 @@ public enum STTEngineID: String, Codable, CaseIterable, Sendable, Identifiable {
     public var displayName: String {
         switch self {
         case .parakeet: return "Parakeet"
+        case .tinyASR: return "TinyASR"
         case .whisper: return "Whisper"
         case .appleSpeech: return "Apple Speech"
         }

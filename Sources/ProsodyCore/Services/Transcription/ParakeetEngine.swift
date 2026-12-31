@@ -46,7 +46,7 @@ public actor ParakeetEngine: STTEngine {
         model: STTModelDescriptor,
         progress: @Sendable @escaping (Double) -> Void
     ) async throws {
-        guard let speechModel = SpeechModel(descriptor: model) else {
+        guard model.engineID == .parakeet, let speechModel = SpeechModel(descriptor: model) else {
             throw ParakeetEngineError.unsupportedModel(model.id)
         }
         await unload()
@@ -106,6 +106,10 @@ struct ParakeetDictationModel: DictationRecognitionModel {
         _ model: SpeechModel = .unified, inventory: STTModelManager = STTModelManager()
     ) async throws -> any DictationRecognitionModel {
         let directory = try await inventory.installedURL(for: model)
+        if let language = model.tinyLanguage {
+            try Task.checkCancellation()
+            return try TinyASRRecognizer.load(from: directory, language: language)
+        }
         if model != .unified { return try await BatchParakeetModel.load(model, from: directory) }
         return try await Self(manager: loadManager(from: directory))
     }

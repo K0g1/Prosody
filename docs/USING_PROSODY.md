@@ -2,23 +2,25 @@
 
 Prosody opens in the macOS menu bar. Click its icon for the recorder, or Control-click it for quick actions. **Settings** and **Transcripts** open in separate windows. Use **View → Enter Full Screen** or **Control-Command-F** in either window.
 
-This Markdown guide is the current reference for setup, recording, dictation, transcripts, and privacy. See [Install](#install) for the Beta 3 disk image and first-launch notes.
-
 ## Install
 
-Download `Prosody-1.2.0-beta.3.dmg` and its SHA-256 file from [GitHub Releases](https://github.com/K0g1/Prosody/releases). In Terminal, run:
+Download `Prosody-1.2.0-beta.4.dmg` and its SHA-256 file from [GitHub Releases](https://github.com/K0g1/Prosody/releases). In Terminal, run:
 
 ```sh
-shasum -a 256 -c Prosody-1.2.0-beta.3.dmg.sha256
+shasum -a 256 -c Prosody-1.2.0-beta.4.dmg.sha256
 ```
 
-Open the disk image and drag **Prosody** to **Applications**. This public beta is ad-hoc signed and not notarized. If macOS blocks the first launch, open the Finder context menu for Prosody and choose **Open**, or allow it in **System Settings → Privacy & Security**. Later launches use the normal menu-bar entry.
+Open the disk image and drag **Prosody** to **Applications**. This beta is ad-hoc signed and isn't notarized. If macOS blocks the first launch, verify the download and use **System Settings → Privacy & Security → Open Anyway** for Prosody.
 
-For an earlier Prosody or Clippy installation, open **Settings → General → Import Preferences…** and select the previous installation or a saved preferences plist. Review the confirmation before applying it. For subsequent releases, **Prosody → Check for Updates…** or the same button in General downloads and installs a signed update after you approve it. Prosody relaunches with the preferences from the version it replaced.
+On a new install, the setup guide shows the main shortcuts and lets you choose capture permissions, a speech model, and whether to check for updates automatically. You can skip it or reopen it later with **Settings → General → Show Setup…**.
+
+For an earlier Prosody or Clippy installation, choose **Settings → General → Import Preferences…**. Select the previous installation or a saved preferences file and review the proposed changes.
+
+Automatic update checks start off on a new install. To opt in, open **Settings → General → Software updates**. **Check for Updates…** works without opting in. Prosody verifies the update and asks before installing it. If audio work or a model download is in progress, Prosody waits before restarting.
 
 ## Set up and record
 
-1. Open **Settings → Models** and download a model. **Parakeet Unified** supports English and live recording. **Parakeet TDT v3** and **Fluid Speech Pro** recognize 25 languages and transcribe recordings after you click Finish. All three support dictation and file transcription. **Open Models Folder** reveals the cache and each installed model has a Delete button.
+1. Open **Settings → Models** and download a model. **TinyASR** supports live recording, dictation, and audio files. Choose the language you'll speak. TinyASR doesn't guess the language or switch languages mid-recording. Each pack is about 32 to 42 MB to download. Languages in the same pack share one download, and deleting the pack removes it for all those languages. **Parakeet Unified** supports live English. **Parakeet TDT v3** and **Fluid Speech Pro** support 25 languages and transcribe recordings after you click **Finish**. All installed models work offline for speech recognition.
 2. Open **Settings → Audio**. Choose **System Audio**, **Microphone**, or **System + Mic** (the default), then click **Request Permissions**. See [macOS permissions](PERMISSIONS.md) if a grant does not take effect.
 3. In the menu bar recorder, choose **Audio** and optionally enter a title, select labels, and check **Save to**.
 4. Click **Start Recording**. Use **Pause** and **Resume** to skip a portion. Click **Finish**, then **View** in the saved notice or open **Transcripts** from the recorder footer.

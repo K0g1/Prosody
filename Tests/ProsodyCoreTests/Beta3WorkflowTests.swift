@@ -51,12 +51,19 @@ struct Beta3WorkflowTests {
     }
 
     /// Opt-in release QA with a generated audio file and an isolated cache.
-    @Test @MainActor func packagedCLIAndFailedBatchInput() async throws {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["PROSODY_QA_CLI"] != nil))
+    @MainActor func packagedCLIAndFailedBatchInput() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard let cache = environment["PROSODY_QA_CACHE"],
-              let file = environment["PROSODY_QA_AUDIO"],
-              let cli = environment["PROSODY_QA_CLI"] else { return }
+        let cache = try #require(environment["PROSODY_QA_CACHE"])
+        let file = try #require(environment["PROSODY_QA_AUDIO"])
+        let cli = try #require(environment["PROSODY_QA_CLI"])
+        let speech = environment["PROSODY_QA_MODEL"].flatMap(SpeechModel.init(rawValue:)) ?? .fluidSpeechPro
+        try await Self.checkPackagedCLI(cli: cli, audio: URL(fileURLWithPath: file),
+                                        supportRoot: URL(fileURLWithPath: cache).deletingLastPathComponent(), speech: speech)
+    }
 
+    @MainActor
+    static func checkPackagedCLI(cli: String, audio: URL, supportRoot: URL, speech: SpeechModel) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Prosody-QA-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -65,32 +72,45 @@ struct Beta3WorkflowTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = ProsodyPreferences(defaults: defaults)
         preferences.outputFolderPath = root.path
-        preferences.sttModelID = SpeechModel.fluidSpeechPro.rawValue
+        preferences.sttModelID = speech.rawValue
         preferences.cliEnabled = true
         preferences.generateNotesAutomatically = false
         preferences.notifyWhenFinished = false
         let model = AppModel(preferences: preferences, demoMode: true,
-            supportRootURL: URL(fileURLWithPath: cache).deletingLastPathComponent(), registerHotkey: false, loadStoredState: false)
+            supportRootURL: supportRoot, registerHotkey: false, loadStoredState: false)
         try model.cliService.start(model: model)
         defer { model.cliService.stop() }
+
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(5))
+        var status = try await Self.invokeCLI(cli, ["status"])
+        while status.status != 0, clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            status = try await Self.invokeCLI(cli, ["status"])
+        }
+        try #require(status.status == 0, Comment(rawValue: status.output))
+        #expect(status.output.contains("\(speech.descriptor.displayName) (installed)"))
 
         let replacement = try await Self.invokeCLI(cli, ["replacements", "set", "meeting notes", "meeting minutes"])
         #expect(replacement.status == 0)
         #expect(preferences.wordReplacements.first?.replacement == "meeting minutes")
-        let result = try await Self.invokeCLI(cli, ["transcribe", "--output-dir", root.path, "--include", "audio-name", file])
+        let result = try await Self.invokeCLI(cli, ["transcribe", "--output-dir", root.path, "--include", "audio-name", audio.path])
         try #require(result.status == 0, Comment(rawValue: result.output))
         let outputURL = URL(fileURLWithPath: result.output.trimmingCharacters(in: .whitespacesAndNewlines))
         let markdown = try String(contentsOf: outputURL, encoding: .utf8)
         #expect(markdown.contains("Source audio:"))
-        #expect(markdown.contains("meeting minutes"))
+        #expect(markdown.localizedCaseInsensitiveContains("meeting minutes"))
 
         let invalid = root.appendingPathComponent("invalid.aiff")
         try Data("Invalid audio".utf8).write(to: invalid)
-        model.transcribeFiles([URL(fileURLWithPath: file), invalid], options: .init())
+        model.transcribeFiles([audio, invalid], options: .init())
         await model.waitForRecordingTransition()
         #expect(model.canBrowseSessions)
         #expect(model.userFacingError != nil)
         #expect(model.lastNotice == "Saved 1 of 2 transcripts.")
+        #expect(model.activeSession?.sttEngineID == speech.engineID)
+        #expect(model.activeSession?.sttModelID == speech.rawValue)
+        #expect(model.transcript.rawText.localizedCaseInsensitiveContains("meeting minutes"))
 
         model.cliService.stop()
         let disconnected = try await Self.invokeCLI(cli, ["status"])

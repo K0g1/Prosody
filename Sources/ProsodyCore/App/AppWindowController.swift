@@ -40,7 +40,8 @@ public final class AppWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
                 return dictation == .listening ? "Dictating" : nil
             }
             .removeDuplicates()
-            .sink { [weak self] in self?.updateIcon(activity: $0) }
+            .combineLatest(model.softwareUpdates.$status.map { $0 == .available }.removeDuplicates())
+            .sink { [weak self] in self?.updateIcon(activity: $0, updateAvailable: $1) }
             .store(in: &subscriptions)
         model.dictation.$state.removeDuplicates()
             .combineLatest(model.preferences.$dictationOverlayAppearance.removeDuplicates())
@@ -61,6 +62,15 @@ public final class AppWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
         present(id: "settings", title: "\(AppConstants.applicationName) Settings", size: NSSize(width: 980, height: 740),
             minimum: NSSize(width: 980, height: 740), view: SettingsRootView(model: model), integratedChrome: true)
         model.dictation.configureShortcut()
+    }
+
+    func showSetup() {
+        guard model.isInteractiveLaunch else { return }
+        let view = FirstRunView(model: model) { [weak self] in
+            self?.windows["first-run"]?.performClose(nil)
+        }
+        present(id: "first-run", title: "Prosody Setup", size: NSSize(width: 640, height: 540),
+                minimum: NSSize(width: 560, height: 430), view: view)
     }
 
     func showDictationSettings() {
@@ -138,6 +148,7 @@ public final class AppWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
         window.makeKeyAndOrderFront(nil)
         // Activation can finish after the menu bar's tracking loop dismisses.
         DispatchQueue.main.async {
+            guard window.isVisible, !window.isMiniaturized else { return }
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
         }
@@ -150,6 +161,8 @@ public final class AppWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
 
     public func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
+        // Discard only the guide's navigation and permission snapshots. Downloads belong to AppModel.
+        if windows["first-run"] === closing { windows.removeValue(forKey: "first-run") }
         // A minimized window still needs the Dock so it can be restored.
         if !windows.values.contains(where: { $0 !== closing && ($0.isVisible || $0.isMiniaturized) }) {
             NSApp.setActivationPolicy(.accessory)
@@ -173,7 +186,7 @@ public final class AppWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
             add("Finish Recording", action: #selector(finishAction), to: menu, enabled: model.canFinishRecording)
             menu.addItem(.separator())
             add("Settings…", action: #selector(settingsAction), to: menu)
-            add("Check for Updates…", action: #selector(checkForUpdatesAction), to: menu,
+            add(model.softwareUpdates.actionTitle, action: #selector(checkForUpdatesAction), to: menu,
                 enabled: model.softwareUpdates.canCheck && model.canRelaunchForUpdate)
             add("Quit \(AppConstants.applicationName)", action: #selector(quitAction), to: menu)
             if let event = NSApp.currentEvent {
@@ -187,11 +200,12 @@ public final class AppWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
         else { showRecordingControls() }
     }
 
-    private func updateIcon(activity: String?) {
+    private func updateIcon(activity: String?, updateAvailable: Bool) {
         guard let button = statusItem?.button else { return }
         button.image = MenuBarIconView.statusImage(recording: activity != nil)
-        button.toolTip = activity.map { "\(AppConstants.applicationName) — \($0)" } ?? AppConstants.applicationName
-        button.setAccessibilityLabel("\(AppConstants.applicationName), \(activity ?? "Ready")")
+        let detail = activity ?? (updateAvailable ? "Update available" : nil)
+        button.toolTip = detail.map { "\(AppConstants.applicationName), \($0)" } ?? AppConstants.applicationName
+        button.setAccessibilityLabel("\(AppConstants.applicationName), \(detail ?? "Ready")")
     }
 
     private func updateOverlay() {
@@ -309,7 +323,9 @@ public final class AppWindowController: NSObject, NSWindowDelegate, NSMenuItemVa
         let library = NSApp.keyWindow?.identifier?.rawValue == "clippy.library"
         let canExport = library && model.canBrowseSessions && !model.exportSelection.isEmpty
         switch menuItem.action {
-        case #selector(checkForUpdatesAction): return model.softwareUpdates.canCheck && model.canRelaunchForUpdate
+        case #selector(checkForUpdatesAction):
+            menuItem.title = model.softwareUpdates.actionTitle
+            return model.softwareUpdates.canCheck && model.canRelaunchForUpdate
         case #selector(startRecordingAction):
             return model.canToggleRecording && !model.recordingState.isRecording
         case #selector(pauseResumeAction):

@@ -1,6 +1,9 @@
 // swift-tools-version: 6.0
 
 import PackageDescription
+import Foundation
+
+let nativeLibraries = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(".build/tinyasr").path
 
 let package = Package(
     name: "Prosody",
@@ -18,28 +21,24 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.10.1")
     ],
     targets: [
+        .target(name: "CTinyASR", linkerSettings: [.linkedLibrary("z")]),
         .target(name: "ProsodyIPC"),
         .executableTarget(name: "ProsodyCLI", dependencies: ["ProsodyIPC"]),
         .target(
             name: "ProsodyCore",
             dependencies: [
-                "ProsodyIPC",
+                "CTinyASR", "ProsodyIPC",
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 .product(name: "Sparkle", package: "Sparkle")
             ],
             path: "Sources/ProsodyCore",
-            resources: [.copy("Resources/ProsodyMenuBar.svg"), .copy("Resources/SpeechModelPackages.json")],
-            swiftSettings: [
-                .enableUpcomingFeature("StrictConcurrency")
-            ]
+            resources: [.copy("Resources/ProsodyMenuBar.svg"), .copy("Resources/SpeechModelPackages.json"), .copy("Resources/TinyASR.json")],
+            linkerSettings: [.unsafeFlags(["-L", nativeLibraries]), .linkedLibrary("tinyasr")]
         ),
         .executableTarget(
             name: "ProsodyApp",
             dependencies: ["ProsodyCore"],
-            path: "Sources/ProsodyApp",
-            swiftSettings: [
-                .enableUpcomingFeature("StrictConcurrency")
-            ]
+            path: "Sources/ProsodyApp"
         ),
         .executableTarget(
             name: "ProsodyValidation",
@@ -47,18 +46,12 @@ let package = Package(
                 "ProsodyCore",
                 .product(name: "FluidAudio", package: "FluidAudio")
             ],
-            path: "Tools/ProsodyValidation",
-            swiftSettings: [
-                .enableUpcomingFeature("StrictConcurrency")
-            ]
+            path: "Tools/ProsodyValidation"
         ),
         .testTarget(
             name: "ProsodyCoreTests",
             dependencies: ["ProsodyCore"],
-            path: "Tests/ProsodyCoreTests",
-            swiftSettings: [
-                .enableUpcomingFeature("StrictConcurrency")
-            ]
+            path: "Tests/ProsodyCoreTests"
         )
     ]
 )

@@ -133,7 +133,7 @@ var cliInstalledTarget: String? {
 @Published public var hiddenMainScreenSections: Set<MainScreenSection> {
         didSet { Key.hiddenMainScreenSections.write(hiddenMainScreenSections, to: defaults) }
     }
-    @Published public var sttEngineID = STTEngineID.parakeet
+    public var sttEngineID: STTEngineID { SpeechModel(rawValue: sttModelID)?.engineID ?? .parakeet }
     @Published public var outputFormat = "markdown"
     @Published public var language = "English"
 
@@ -183,6 +183,26 @@ var cliInstalledTarget: String? {
         selectedRecordingLabelIDs = Key.selectedRecordingLabels.read(from: defaults)
         recordingDestinations = Key.recordingDestinations.read(from: defaults)
         hiddenMainScreenSections = Key.hiddenMainScreenSections.read(from: defaults)
+    }
+
+    /// Claim once, before Sparkle initializes its own defaults or the async library load finishes.
+    /// This installation-local marker isn't importable. Closing the window or quitting midway
+    /// is as final as Skip; replay in General never resets any settings.
+    func claimFirstRun(supportRoot: URL, sparkleDefaults: UserDefaults = .standard, outputRoot: URL? = nil) -> Bool {
+        let marker = "setup.presented"
+        guard !defaults.bool(forKey: marker) else { return false }
+        defaults.set(true, forKey: marker)
+        // Even an explicit false is evidence of an existing installation. Do not import or
+        // inspect previous preference archives, enumerate files, or wait for model validation.
+        guard !defaults.dictionaryRepresentation().keys.contains(where: { $0.hasPrefix("preferences.") }),
+              sparkleDefaults.object(forKey: "SUEnableAutomaticChecks") == nil,
+              sparkleDefaults.object(forKey: "SUHasLaunchedBefore") == nil,
+              sparkleDefaults.object(forKey: "SULastCheckTime") == nil else { return false }
+        let output = outputRoot ?? URL(fileURLWithPath: (outputFolderPath as NSString).expandingTildeInPath)
+        let locations = [supportRoot.appendingPathComponent("Models"), supportRoot.appendingPathComponent("Sessions"),
+                         supportRoot.appendingPathComponent(AppConstants.recoveryFolderName),
+                         output.appendingPathComponent(AppConstants.sessionIndexFileName)]
+        return !locations.contains { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     public func showsOnMainScreen(_ section: MainScreenSection) -> Bool {
@@ -293,7 +313,9 @@ var cliInstalledTarget: String? {
         Key.localOnly.importRule(\.localOnlyMode),
         Key.notifyWhenFinished.importRule(\.notifyWhenFinished),
         Key.automaticallyReveal.importRule(\.automaticallyRevealNotes),
-        Key.checkForUpdates.importRule(\.checkForUpdates),
+        // Import an opt-out, never opt this installation into network checks from a file.
+        ImportRule(accepts: { Key.checkForUpdates.value(in: $0) == false },
+                   apply: { preferences, _ in preferences.checkForUpdates = false }),
         Key.recordingLabels.importRule(\.recordingLabels),
         Key.selectedRecordingLabels.importRule(\.selectedRecordingLabelIDs),
         Key.hiddenMainScreenSections.importRule(\.hiddenMainScreenSections),

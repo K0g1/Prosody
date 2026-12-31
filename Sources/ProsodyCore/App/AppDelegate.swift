@@ -50,8 +50,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.setActivationPolicy(.accessory)
             }
         }
-        AppModel.shared.restoreCLI()
-        AppModel.shared.softwareUpdates.start()
+        let model = AppModel.shared
+        model.restoreCLI()
+        // Claim before Sparkle writes its first-launch defaults. Automated
+        // launches must neither consume the guide nor start automatic checks.
+        let process = ProcessInfo.processInfo
+        let showSetup = FirstRunSetup.claimIfInteractive(
+            demoMode: model.demoMode, arguments: process.arguments, environment: process.environment,
+            preferences: model.preferences, supportRoot: model.supportRootURL
+        )
+        model.softwareUpdates.start()
+        if showSetup { AppWindowController.shared.showSetup() }
         logger.info("Prosody launched")
     }
 

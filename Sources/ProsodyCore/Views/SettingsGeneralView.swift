@@ -69,18 +69,39 @@ struct GeneralSettingsView: GroupedSettingsSearchPage {
                 Toggle(entry.title, isOn: pane.$preferences.localOnlyMode)
                     .labelsHidden().toggleStyle(.prosodySwitch)
             },
-            .init("clippy.settings.check-for-updates", "Software update",
-                  keywords: ["version", "check for updates", "install update"],
-                  context: "Prosody \(AppConstants.displayVersion) (build \(AppConstants.buildNumber))") { pane, entry in
-                Button("Check for Updates…") { pane.updates.check() }
-                    .disabled(!pane.updates.canCheck || !pane.model.canRelaunchForUpdate)
+            .init("clippy.settings.setup", "Setup guide",
+                  keywords: ["welcome", "first run", "onboarding", "permissions", "speech model", "replay"],
+                  context: "Review permissions and choose a speech model without resetting your settings.") { pane, entry in
+                Button("Show Setup…") { AppWindowController.shared.showSetup() }
+                    .buttonStyle(.bordered)
+                    .disabled(!pane.model.isInteractiveLaunch)
                     .accessibilityIdentifier(entry.id)
+            }
+        ]),
+        .init("Software updates", controls: [
+            .custom("clippy.settings.check-for-updates", "Check for Updates…",
+                    keywords: ["version", "build", "check now", "install update", "Sparkle"]) { pane, entry in
+                SettingsRow(title: "Prosody \(AppConstants.displayVersion) (build \(AppConstants.buildNumber))",
+                            detail: pane.updates.feedback, accessibilityID: entry.id) {
+                    HStack(spacing: 8) {
+                        if pane.updates.status == .checking {
+                            ProgressView().controlSize(.small).accessibilityLabel("Checking for updates")
+                        }
+                        Button(pane.updates.actionTitle) { pane.updates.check() }
+                            .buttonStyle(.bordered)
+                            .disabled(!pane.updates.canCheck || !pane.model.canRelaunchForUpdate)
+                            .accessibilityHint(pane.updates.feedback)
+                            .accessibilityIdentifier(entry.id)
+                    }
+                }
             },
             .init("clippy.settings.automatic-update-checks", "Check for updates automatically",
-                  help: "Check for new releases in the background and ask before installing.",
-                  keywords: ["automatic updates", "new release"]) { pane, entry in
+                  keywords: ["automatic updates", "new release", "background"],
+                  context: "Check Prosody’s signed update feed in the background. You choose whether to install.") { pane, entry in
                 Toggle(entry.title, isOn: pane.$preferences.checkForUpdates)
                     .labelsHidden().toggleStyle(.prosodySwitch)
+                    .disabled(pane.updates.status == .unavailable)
+                    .accessibilityIdentifier(entry.id)
             }
         ]),
         .init("Preferences", controls: [

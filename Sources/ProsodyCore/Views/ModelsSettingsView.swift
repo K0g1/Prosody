@@ -7,12 +7,18 @@ struct ModelsSettingsView: SettingsSearchPage {
     @ObservedObject var preferences: ProsodyPreferences
     @State private var pendingDeletion: STTModelDescriptor?
 
-    private static let rows = SpeechModel.allCases.map { model in
+    @State private var tinyChoice: SpeechModel
+
+    private static let rows = (SpeechModel.standard + [.tinyASR]).map { model in
         SettingsControl<Self>.custom(
             "clippy.settings.model.\(model.rawValue)", model.descriptor.displayName,
-            keywords: model.descriptor.languages + ["speech model", "install", "download", "remove", "delete", "storage"]
+            keywords: (model == .tinyASR ? ["Telegram", "language", "TinyASR"] + SpeechModel.tinyChoices.map(\.languageTitle) : model.descriptor.languages) + ["speech model", "install", "download", "remove", "delete", "storage"]
         ) { pane, _ in
-            pane.row(model)
+            if model == .tinyASR {
+                pane.tinySelector
+            } else {
+                pane.row(model)
+            }
         }
     }
 
@@ -30,6 +36,7 @@ struct ModelsSettingsView: SettingsSearchPage {
     init(model: AppModel) {
         self.model = model
         self.preferences = model.preferences
+        _tinyChoice = State(initialValue: model.selectedSpeechModel.tinyLanguage == nil ? .tinyASR : model.selectedSpeechModel)
     }
 
     var body: some View {
@@ -52,6 +59,9 @@ struct ModelsSettingsView: SettingsSearchPage {
             }
         }
         .task { await model.refreshModelInventory() }
+        .onChange(of: preferences.sttModelID) { _, id in
+            if let model = SpeechModel(rawValue: id), model.tinyLanguage != nil { tinyChoice = model }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.refreshModelInventory() }
         }
@@ -60,8 +70,32 @@ struct ModelsSettingsView: SettingsSearchPage {
         ), presenting: pendingDeletion) { descriptor in
             Button("Delete Model", role: .destructive) { Task { await model.removeModel(descriptor) } }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Prosody will delete the downloaded model files. You can download the model again from this page.")
+        } message: { descriptor in
+            Text(descriptor.engineID == .tinyASR
+                 ? "This removes the shared language pack for all its languages. You can download it again."
+                 : "Prosody will delete the downloaded model files. You can download the model again from this page.")
+        }
+    }
+
+    private var tinySelector: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Picker("TinyASR language", selection: $tinyChoice) {
+                    ForEach(SpeechModel.tinyChoices, id: \.rawValue) { choice in
+                        Text(choice.languageTitle + (model.installedModelIDs.contains(choice.rawValue) ? " • Installed" : ""))
+                            .tag(choice)
+                    }
+                }
+                .help("Choose the spoken language. Languages in one pack share a download.")
+                .disabled(model.modelDownloadingID != nil)
+                Spacer()
+            }.padding([.horizontal, .top], 16)
+            if let pack = tinyChoice.tinyPack {
+                let shared = SpeechModel.tinyChoices.filter { $0.tinyPack == pack }.map(\.languageTitle)
+                Text("Pack: " + shared.joined(separator: ", "))
+                    .font(.caption).foregroundStyle(palette.secondary).padding(.horizontal, 16)
+            }
+            row(tinyChoice)
         }
     }
 
@@ -105,7 +139,7 @@ struct ModelsSettingsView: SettingsSearchPage {
                     }
                     .accessibilityLabel("Delete \(descriptor.displayName)")
                     .help("Delete this model to free disk space")
-                    .disabled(!model.canManageModelSelection)
+                    .disabled(!model.canManageModelSelection || model.modelDownloadingID != nil)
                 }
             }
         }

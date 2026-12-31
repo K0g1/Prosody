@@ -60,6 +60,7 @@ build_app_bundle() {
     "$ROOT_DIR/script/build_icon.sh"
   fi
 
+  "$ROOT_DIR/script/build_tinyasr.sh"
   # SwiftPM builds both products. The bundle stage also uses Xcode’s App Intents extractor.
   local build_args=(--force-resolved-versions --configuration "$CONFIGURATION")
   if [[ "$CONFIGURATION" == "release" ]]; then

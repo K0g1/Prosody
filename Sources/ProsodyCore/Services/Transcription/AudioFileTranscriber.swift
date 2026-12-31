@@ -108,13 +108,13 @@ struct AudioFilePCMReader {
 /// dictation. Decode at most one second at a time; model memory and PCM memory
 /// do not grow with recording length. No recognition runs until called.
 public actor AudioFileTranscriber {
-    private let engine: any STTEngine
+    private let factory: @Sendable (SpeechModel) -> any STTEngine
 
-    public init(engine: any STTEngine) { self.engine = engine }
+    public init(engine: any STTEngine) { factory = { _ in engine } }
 
     public init(segmentationConfiguration: TranscriptSegmentationConfiguration = .persisted(),
                 inventory: STTModelManager = STTModelManager()) {
-        self.engine = ParakeetEngine(segmentationConfiguration: segmentationConfiguration, inventory: inventory)
+        factory = { $0.makeEngine(configuration: segmentationConfiguration, inventory: inventory, live: false) }
     }
 
     private var inUse = false
@@ -126,12 +126,13 @@ public actor AudioFileTranscriber {
         progress: @Sendable @escaping (Double) -> Void = { _ in }
     ) async throws -> AudioFileTranscription {
         guard !inUse else { throw STTError.failed("Audio transcription is already running.") }
+        let engine = factory(model)
         inUse = true
         defer { inUse = false }
         do {
             try Task.checkCancellation()
             try await engine.prepare(model: model.descriptor) { progress($0 * 0.15) }
-            let result = try await decode(files: files, speakerMode: speakerMode) { progress(0.15 + $0 * 0.85) }
+            let result = try await decode(engine: engine, files: files, speakerMode: speakerMode) { progress(0.15 + $0 * 0.85) }
             await engine.unload()
             return result
         } catch {
@@ -141,7 +142,7 @@ public actor AudioFileTranscriber {
     }
 
     private func decode(
-        files: [AudioSource: [URL]], speakerMode: SpeakerMode,
+        engine: any STTEngine, files: [AudioSource: [URL]], speakerMode: SpeakerMode,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> AudioFileTranscription {
         let totalFiles = files.values.reduce(0) { $0 + $1.count }
